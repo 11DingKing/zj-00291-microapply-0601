@@ -1,6 +1,7 @@
 import { MicroMajor } from "../models/MicroMajor";
 import { College } from "../models/College";
-import { MicroMajorStatus, ICollegeStats } from "../types";
+import { ExpertReviewSession } from "../models/ExpertReviewSession";
+import { MicroMajorStatus, ICollegeStats, ExpertReviewStatus } from "../types";
 
 export const getCollegeStatistics = async (): Promise<ICollegeStats[]> => {
   const colleges = await College.find();
@@ -40,6 +41,35 @@ export const getCollegeStatistics = async (): Promise<ICollegeStats[]> => {
           ? Math.round((approvedCount / totalSubmitted) * 100) / 100
           : 0;
 
+      const mmIds = allMicroMajors.map((mm) => mm._id);
+      const completedSessions = await ExpertReviewSession.find({
+        microMajorId: { $in: mmIds },
+        status: ExpertReviewStatus.COMPLETED,
+      });
+
+      const totalExpertReviewed = completedSessions.length;
+      const expertPassedCount = completedSessions.filter(
+        (s) => s.passed === true,
+      ).length;
+
+      const expertReviewPassRate =
+        totalExpertReviewed > 0
+          ? Math.round((expertPassedCount / totalExpertReviewed) * 100) / 100
+          : 0;
+
+      const scoredSessions = completedSessions.filter(
+        (s) =>
+          s.totalWeightedScore !== undefined && s.totalWeightedScore !== null,
+      );
+      const totalScore = scoredSessions.reduce(
+        (sum, s) => sum + (s.totalWeightedScore || 0),
+        0,
+      );
+      const avgExpertReviewScore =
+        scoredSessions.length > 0
+          ? Math.round((totalScore / scoredSessions.length) * 100) / 100
+          : 0;
+
       return {
         collegeCode: college.code,
         collegeName: college.name,
@@ -49,6 +79,10 @@ export const getCollegeStatistics = async (): Promise<ICollegeStats[]> => {
         totalSubmitted,
         approvedCount,
         approvalRate,
+        totalExpertReviewed,
+        expertPassedCount,
+        expertReviewPassRate,
+        avgExpertReviewScore,
       };
     }),
   );
@@ -61,6 +95,7 @@ export const getOverallStatistics = async () => {
 
   const statusCounts = {
     [MicroMajorStatus.DRAFT]: 0,
+    [MicroMajorStatus.PENDING_EXPERT_REVIEW]: 0,
     [MicroMajorStatus.PENDING_DEPARTMENT_REVIEW]: 0,
     [MicroMajorStatus.PENDING_UNIVERSITY_REVIEW]: 0,
     [MicroMajorStatus.APPROVED]: 0,
@@ -100,6 +135,42 @@ export const getOverallStatistics = async () => {
       ? Math.round((interdisciplinaryCount / activeCount) * 100) / 100
       : 0;
 
+  const allCompletedSessions = await ExpertReviewSession.find({
+    status: ExpertReviewStatus.COMPLETED,
+  });
+  const totalExpertReviewed = allCompletedSessions.length;
+  const expertPassedCount = allCompletedSessions.filter(
+    (s) => s.passed === true,
+  ).length;
+  const expertReviewPassRate =
+    totalExpertReviewed > 0
+      ? Math.round((expertPassedCount / totalExpertReviewed) * 100) / 100
+      : 0;
+  const scoredSessions = allCompletedSessions.filter(
+    (s) => s.totalWeightedScore !== undefined && s.totalWeightedScore !== null,
+  );
+  const totalScore = scoredSessions.reduce(
+    (sum, s) => sum + (s.totalWeightedScore || 0),
+    0,
+  );
+  const avgExpertReviewScore =
+    scoredSessions.length > 0
+      ? Math.round((totalScore / scoredSessions.length) * 100) / 100
+      : 0;
+
+  const inProgressSessionCount = await ExpertReviewSession.countDocuments({
+    status: ExpertReviewStatus.IN_PROGRESS,
+  });
+  const draftSessionCount = await ExpertReviewSession.countDocuments({
+    status: ExpertReviewStatus.DRAFT,
+  });
+  const externalExpertCount = await College.countDocuments({}).then(
+    async () => {
+      const { ExternalExpert } = await import("../models/ExternalExpert");
+      return ExternalExpert.countDocuments();
+    },
+  );
+
   return {
     collegeCount,
     statusCounts,
@@ -112,6 +183,15 @@ export const getOverallStatistics = async () => {
     overallInterdisciplinaryRatio,
     totalSubmitted,
     approvalRate,
+    expertReview: {
+      totalExpertReviewed,
+      expertPassedCount,
+      expertReviewPassRate,
+      avgExpertReviewScore,
+      inProgressSessionCount,
+      draftSessionCount,
+      externalExpertCount,
+    },
   };
 };
 
@@ -119,7 +199,7 @@ export const getMicroMajorCatalog = async () => {
   const majors = await MicroMajor.find({
     status: MicroMajorStatus.APPROVED,
   }).select(
-    "code name departmentName fieldFocus interdisciplinaryTags employmentOpportunities courses totalCredits quota",
+    "code name departmentName fieldFocus interdisciplinaryTags employmentOpportunities courses totalCredits quota expertReviewSummary",
   );
 
   return majors.map((mm) => {

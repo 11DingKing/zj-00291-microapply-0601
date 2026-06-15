@@ -9,6 +9,7 @@ import {
 import {
   checkStatusTransition,
   canModifyCourses,
+  canSubmitExpertReview,
 } from "../middleware/statusFlow";
 import { AppError } from "../middleware/errorHandler";
 
@@ -96,13 +97,20 @@ export const submitForReview = async (
     throw new AppError("微专业不存在", 404);
   }
 
+  if (!canSubmitExpertReview(microMajor.status)) {
+    throw new AppError(
+      `当前状态为「${microMajor.status}」，不允许提交论证`,
+      400,
+    );
+  }
+
   checkStatusTransition(
     microMajor.status,
-    MicroMajorStatus.PENDING_DEPARTMENT_REVIEW,
+    MicroMajorStatus.PENDING_EXPERT_REVIEW,
   );
 
   if (!microMajor.courses || microMajor.courses.length === 0) {
-    throw new AppError("提交审核前必须至少设置一门课程", 400);
+    throw new AppError("提交论证前必须至少设置一门课程", 400);
   }
 
   if (microMajor.totalCredits < 10) {
@@ -111,7 +119,7 @@ export const submitForReview = async (
 
   return await MicroMajor.findByIdAndUpdate(
     id,
-    { status: MicroMajorStatus.PENDING_DEPARTMENT_REVIEW },
+    { status: MicroMajorStatus.PENDING_EXPERT_REVIEW },
     { new: true },
   );
 };
