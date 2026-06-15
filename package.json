@@ -6,7 +6,7 @@
   "scripts": {
     "build": "tsc",
     "start": "node dist/index.js",
-    "dev": "ts-node-dev --respawn --transpile-only src/index.ts",
+    "dev": "ts-node-dev --respawn --transpile-only src/devServer.ts",
     "dev:memory": "ts-node src/devServer.ts",
     "seed": "ts-node src/seeds/seedData.ts",
     "lint": "eslint \"src/**/*.ts\"",
