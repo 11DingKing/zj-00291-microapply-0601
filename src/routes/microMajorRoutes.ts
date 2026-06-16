@@ -23,6 +23,8 @@ router.post('/:id/suspend', microMajorController.suspendMicroMajor);
 
 router.post('/:id/enroll', microMajorController.updateEnrollment);
 
+router.post('/:id/start-new-cohort', microMajorController.startNewCohort);
+
 router.route('/:id/courses')
   .post(courseController.addCourse);
 

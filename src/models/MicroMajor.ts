@@ -151,6 +151,11 @@ const QuotaSchema: Schema = new Schema(
       default: 0,
       min: 0,
     },
+    nextCohortEnrolled: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
   },
   { _id: false },
 );

@@ -40,9 +40,14 @@ export const getMicroMajorByCode = async (
 export const getAllMicroMajors = async (filters?: {
   status?: MicroMajorStatus;
   departmentId?: string;
+  includeSuspended?: boolean;
 }): Promise<IMicroMajor[]> => {
   const query: Record<string, unknown> = {};
-  if (filters?.status) query.status = filters.status;
+  if (filters?.status) {
+    query.status = filters.status;
+  } else if (!filters?.includeSuspended) {
+    query.status = { $ne: MicroMajorStatus.SUSPENDED };
+  }
   if (filters?.departmentId) query.departmentId = filters.departmentId;
   return await MicroMajor.find(query).sort({ createdAt: -1 });
 };
@@ -475,23 +480,101 @@ export const updateEnrollment = async (
 
   const totalCapacity =
     microMajor.quota.maxClasses * microMajor.quota.capacityPerClass;
-  const newEnrolled = microMajor.quota.currentEnrolled + enrollCount;
+  const remainingCapacity = totalCapacity - microMajor.quota.currentEnrolled;
 
-  let waitlistCount = microMajor.quota.waitlistCount;
-  let actualEnrolled = newEnrolled;
+  let enrollForCurrent = 0;
+  let enrollForNext = 0;
 
-  if (newEnrolled > totalCapacity) {
-    waitlistCount =
-      microMajor.quota.waitlistCount + (newEnrolled - totalCapacity);
-    actualEnrolled = totalCapacity;
+  if (remainingCapacity >= enrollCount) {
+    enrollForCurrent = enrollCount;
+  } else {
+    enrollForCurrent = Math.max(0, remainingCapacity);
+    enrollForNext = enrollCount - enrollForCurrent;
   }
 
-  return await MicroMajor.findByIdAndUpdate(
-    id,
+  const updated = await MicroMajor.findOneAndUpdate(
     {
-      "quota.currentEnrolled": actualEnrolled,
-      "quota.waitlistCount": waitlistCount,
+      _id: id,
+      status: MicroMajorStatus.APPROVED,
+      $expr: {
+        $lte: [
+          { $add: ["$quota.currentEnrolled", enrollForCurrent] },
+          { $multiply: ["$quota.maxClasses", "$quota.capacityPerClass"] },
+        ],
+      },
     },
-    { new: true },
+    {
+      $inc: {
+        "quota.currentEnrolled": enrollForCurrent,
+        "quota.nextCohortEnrolled": enrollForNext,
+      },
+    },
+    { new: true, runValidators: true },
   );
+
+  if (!updated) {
+    throw new AppError("报名失败，名额已被占用，请稍后重试", 409);
+  }
+
+  (updated as any)._enrollResult = {
+    enrollForCurrent,
+    enrollForNext,
+    totalCapacity,
+    remainingCapacity,
+  };
+
+  return updated;
+};
+
+export const startNewCohort = async (
+  id: string,
+  operator: string,
+): Promise<IMicroMajor | null> => {
+  const microMajor = await MicroMajor.findById(id);
+  if (!microMajor) {
+    throw new AppError("微专业不存在", 404);
+  }
+
+  if (microMajor.status !== MicroMajorStatus.APPROVED) {
+    throw new AppError("仅已立项的微专业可以开新班", 400);
+  }
+
+  const nextCohortCount = microMajor.quota.nextCohortEnrolled || 0;
+  const totalCapacity =
+    microMajor.quota.maxClasses * microMajor.quota.capacityPerClass;
+
+  let actualEnrolled = 0;
+  let remainingForNext = 0;
+
+  if (nextCohortCount <= totalCapacity) {
+    actualEnrolled = nextCohortCount;
+    remainingForNext = 0;
+  } else {
+    actualEnrolled = totalCapacity;
+    remainingForNext = nextCohortCount - totalCapacity;
+  }
+
+  const updated = await MicroMajor.findOneAndUpdate(
+    {
+      _id: id,
+      status: MicroMajorStatus.APPROVED,
+      "quota.nextCohortEnrolled": nextCohortCount,
+    },
+    {
+      $set: {
+        "quota.currentEnrolled": actualEnrolled,
+        "quota.nextCohortEnrolled": remainingForNext,
+      },
+      $inc: {
+        "quota.waitlistCount": remainingForNext,
+      },
+    },
+    { new: true, runValidators: true },
+  );
+
+  if (!updated) {
+    throw new AppError("开班失败，数据已变更，请稍后重试", 409);
+  }
+
+  return updated;
 };

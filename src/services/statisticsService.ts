@@ -105,6 +105,7 @@ export const getOverallStatistics = async () => {
   let totalCourses = 0;
   let totalEnrolled = 0;
   let totalWaitlist = 0;
+  let totalNextCohort = 0;
   let interdisciplinaryCount = 0;
 
   allMicroMajors.forEach((mm) => {
@@ -114,6 +115,7 @@ export const getOverallStatistics = async () => {
       totalCourses += mm.courses.length;
       totalEnrolled += mm.quota.currentEnrolled;
       totalWaitlist += mm.quota.waitlistCount;
+      totalNextCohort += mm.quota.nextCohortEnrolled || 0;
 
       if (mm.interdisciplinaryTags && mm.interdisciplinaryTags.length >= 2) {
         interdisciplinaryCount++;
@@ -179,6 +181,7 @@ export const getOverallStatistics = async () => {
     totalCourses,
     totalEnrolled,
     totalWaitlist,
+    totalNextCohort,
     interdisciplinaryCount,
     overallInterdisciplinaryRatio,
     totalSubmitted,
@@ -208,6 +211,17 @@ export const getMicroMajorCatalog = async () => {
     if (obj.totalCredits !== calculatedCredits) {
       obj.totalCredits = calculatedCredits;
     }
+
+    const totalCapacity = mm.quota.maxClasses * mm.quota.capacityPerClass;
+    const remainingCapacity = totalCapacity - mm.quota.currentEnrolled;
+    (obj as any).quotaInfo = {
+      totalCapacity,
+      currentEnrolled: mm.quota.currentEnrolled,
+      remainingCapacity,
+      isFull: remainingCapacity <= 0,
+      nextCohortEnrolled: mm.quota.nextCohortEnrolled || 0,
+    };
+
     return obj;
   });
 };

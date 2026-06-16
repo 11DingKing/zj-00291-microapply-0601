@@ -134,6 +134,7 @@ export interface IQuota {
   capacityPerClass: number;
   currentEnrolled: number;
   waitlistCount: number;
+  nextCohortEnrolled: number;
 }
 
 export interface IMicroMajor {

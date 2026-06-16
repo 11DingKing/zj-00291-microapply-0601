@@ -1,7 +1,8 @@
 import { Request, Response, NextFunction } from "express";
 import * as microMajorService from "../services/microMajorService";
-import { MicroMajorStatus } from "../types";
+import { MicroMajorStatus, IMicroMajor } from "../types";
 import { AppError } from "../middleware/errorHandler";
+import { IMicroMajorDocument } from "../models/MicroMajor";
 
 export const createMicroMajor = async (
   req: Request,
@@ -48,11 +49,16 @@ export const getMicroMajors = async (
   next: NextFunction,
 ) => {
   try {
-    const { status, departmentId } = req.query;
-    const filters: { status?: MicroMajorStatus; departmentId?: string } = {};
+    const { status, departmentId, includeSuspended } = req.query;
+    const filters: {
+      status?: MicroMajorStatus;
+      departmentId?: string;
+      includeSuspended?: boolean;
+    } = {};
 
     if (status) filters.status = status as MicroMajorStatus;
     if (departmentId) filters.departmentId = departmentId as string;
+    if (includeSuspended === "true") filters.includeSuspended = true;
 
     const microMajors = await microMajorService.getAllMicroMajors(filters);
 
@@ -167,16 +173,56 @@ export const updateEnrollment = async (
       throw new AppError("微专业不存在", 404);
     }
 
+    const enrollResult = (microMajor as any)._enrollResult;
     const totalCapacity =
       microMajor.quota.maxClasses * microMajor.quota.capacityPerClass;
-    const message =
-      microMajor.quota.currentEnrolled >= totalCapacity
-        ? `报名成功，当前已达容量上限 ${totalCapacity} 人，超出部分 ${microMajor.quota.waitlistCount} 人已转入下一期`
-        : `报名成功，当前报名人数 ${microMajor.quota.currentEnrolled} 人`;
 
+    let message = "";
+    if (enrollResult.enrollForNext > 0) {
+      message = `报名成功：本期录取 ${enrollResult.enrollForCurrent} 人（已达容量上限 ${totalCapacity} 人），剩余 ${enrollResult.enrollForNext} 人已自动转入下一期。当前下一期预报名 ${microMajor.quota.nextCohortEnrolled} 人`;
+    } else {
+      message = `报名成功：本期录取 ${enrollResult.enrollForCurrent} 人，当前报名 ${microMajor.quota.currentEnrolled} 人，剩余容量 ${totalCapacity - microMajor.quota.currentEnrolled} 人`;
+    }
+
+    const doc = microMajor as unknown as IMicroMajorDocument;
     res.status(200).json({
       success: true,
       message,
+      data: {
+        ...(doc.toObject ? doc.toObject() : microMajor),
+        enrollResult,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const startNewCohort = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    const { id } = req.params;
+    const { operator } = req.body;
+
+    if (!operator) {
+      throw new AppError("操作人不能为空", 400);
+    }
+
+    const microMajor = await microMajorService.startNewCohort(id, operator);
+
+    if (!microMajor) {
+      throw new AppError("微专业不存在", 404);
+    }
+
+    const totalCapacity =
+      microMajor.quota.maxClasses * microMajor.quota.capacityPerClass;
+
+    res.status(200).json({
+      success: true,
+      message: `新期开班成功，当前报名 ${microMajor.quota.currentEnrolled}/${totalCapacity} 人，下一期预报名 ${microMajor.quota.nextCohortEnrolled} 人`,
       data: microMajor,
     });
   } catch (error) {

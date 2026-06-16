@@ -74,12 +74,19 @@ export const validateQuota = (
   maxClasses: number,
   capacityPerClass: number,
   currentEnrolled: number,
+  nextCohortEnrolled?: number,
 ): { valid: boolean; message?: string } => {
   const totalCapacity = maxClasses * capacityPerClass;
   if (currentEnrolled > totalCapacity) {
     return {
       valid: false,
       message: `当前报名人数 ${currentEnrolled} 超过总容量 ${totalCapacity}，超出部分将转入下一期`,
+    };
+  }
+  if (nextCohortEnrolled && nextCohortEnrolled > 0) {
+    return {
+      valid: true,
+      message: `当前报名人数 ${currentEnrolled}/${totalCapacity}，下一期预报名 ${nextCohortEnrolled} 人`,
     };
   }
   return { valid: true };
